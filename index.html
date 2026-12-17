@@ -4,6 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Controle de Jornada</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#2F5233">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
   :root{
     --bg: #F3EFE2;
@@ -164,6 +171,34 @@
     padding: 6px 0;
   }
 
+  .painel .folga{
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 2px solid var(--line);
+  }
+  .painel .bloco + .bloco{
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .painel .folga-titulo{
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .painel .folga-valor{
+    font-size: 26px;
+    font-weight: 800;
+    color: var(--gold-dark);
+    margin-top: 6px;
+    line-height: 1.2;
+  }
+  .painel .folga-nota{
+    font-size: 14px;
+    color: var(--ink-soft);
+    margin-top: 6px;
+  }
+
   button.instalar{
     width:100%;
     min-height: 60px;
@@ -303,6 +338,10 @@
     <button class="step locked" id="btnRetorno" data-passo="retorno" data-titulo="Retorno do intervalo" disabled>
       <span class="rotulo">Toque para registrar o retorno do intervalo</span>
     </button>
+
+    <button class="step pending" id="btnFim" data-passo="fim" data-titulo="Fim da jornada (último minuto trabalhado)">
+      <span class="rotulo">Toque para registrar o fim da jornada</span>
+    </button>
   </section>
 
   <div class="painel" id="painelMetas">
@@ -374,7 +413,7 @@
       if(!raw) return {};
       var obj = JSON.parse(raw);
       var out = {};
-      ['inicio','saida','retorno'].forEach(function(k){
+      ['inicio','saida','retorno','fim'].forEach(function(k){
         if(obj[k]) out[k] = new Date(obj[k]);
       });
       return out;
@@ -383,7 +422,7 @@
 
   function salvar(){
     var obj = {};
-    ['inicio','saida','retorno'].forEach(function(k){
+    ['inicio','saida','retorno','fim'].forEach(function(k){
       if(estado[k]) obj[k] = estado[k].toISOString();
     });
     localStorage.setItem(CHAVE, JSON.stringify(obj));
@@ -397,6 +436,7 @@
   var btnInicio = document.getElementById('btnInicio');
   var btnSaida = document.getElementById('btnSaida');
   var btnRetorno = document.getElementById('btnRetorno');
+  var btnFim = document.getElementById('btnFim');
   var painelMetas = document.getElementById('painelMetas');
   var btnLimpar = document.getElementById('btnLimpar');
 
@@ -481,6 +521,8 @@
   function pad(n){ return n < 10 ? '0'+n : ''+n; }
   function fmtHora(d){ return pad(d.getHours())+':'+pad(d.getMinutes()); }
   function fmtHoraSeg(d){ return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); }
+  function fmtDataCurta(d){ return pad(d.getDate())+'/'+pad(d.getMonth()+1); }
+  function diaSemanaCap(d){ var s = DIAS[d.getDay()]; return s.charAt(0).toUpperCase() + s.slice(1); }
 
   var DIAS = ['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
   var MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
@@ -495,6 +537,7 @@
     if(chave === 'inicio') return 'Início · toque para corrigir';
     if(chave === 'saida') return 'Saída p/ intervalo · toque para corrigir';
     if(chave === 'retorno') return 'Retorno do intervalo · toque para corrigir';
+    if(chave === 'fim') return 'Fim da jornada · toque para corrigir';
   }
 
   function renderizarBotao(btn, chave, permitido){
@@ -515,7 +558,8 @@
   var ROTULOS_PENDENTE = {
     inicio: 'Toque para registrar o início da jornada',
     saida: 'Toque para registrar a saída para o intervalo',
-    retorno: 'Toque para registrar o retorno do intervalo'
+    retorno: 'Toque para registrar o retorno do intervalo',
+    fim: 'Toque para registrar o fim da jornada'
   };
 
   function renderizarEstado(){
@@ -557,15 +601,32 @@
       btnRetorno.disabled = true;
     }
 
+    // Fim da jornada: sempre liberado (não depende das outras etapas)
+    if(estado.fim){
+      btnFim.className = 'step done';
+      btnFim.innerHTML = '<span class="hora">'+fmtHora(estado.fim)+'</span><span class="rotulo">'+rotuloDone('fim')+'</span>';
+    } else {
+      btnFim.className = 'step pending';
+      btnFim.innerHTML = '<span class="rotulo">'+ROTULOS_PENDENTE.fim+'</span>';
+    }
+    btnFim.disabled = false;
+
     renderizarPainel();
   }
 
   function renderizarPainel(){
-    if(!estado.inicio){
-      painelMetas.innerHTML = '<div class="vazio">Registre o início da jornada para ver os horários</div>';
-      return;
+    var html = '';
+    if(estado.inicio){
+      html += blocoHoras();
+    } else {
+      html += '<div class="vazio">Registre o início da jornada para ver quando completa 8h, 8h24 e 10h</div>';
     }
+    html += blocoProximosInicios();
+    painelMetas.innerHTML = html;
+  }
 
+  // 1º, 2º e 3º: quando completa 8h, 8h24 e 10h (dependem do início)
+  function blocoHoras(){
     var intervaloMs = 0;
     var intervaloCompleto = false;
     if(estado.saida && estado.retorno){
@@ -575,20 +636,46 @@
     }
 
     var hora8 = new Date(estado.inicio.getTime() + 8*3600000 + intervaloMs);
+    var hora8e24 = new Date(estado.inicio.getTime() + (8*60 + 24)*60000 + intervaloMs);
     var hora10 = new Date(estado.inicio.getTime() + 10*3600000 + intervaloMs);
 
     var obs = intervaloCompleto
       ? 'Já considera o intervalo registrado'
       : (estado.saida ? 'Provisório — aguardando retorno do intervalo' : 'Provisório — intervalo ainda não descontado');
 
-    painelMetas.innerHTML =
+    var html =
       '<div class="linha"><span class="rotulo-meta">Completa 8 horas às</span><span class="valor-meta">'+fmtHora(hora8)+'</span></div>' +
+      '<div class="linha"><span class="rotulo-meta">Completa 8h24 às</span><span class="valor-meta">'+fmtHora(hora8e24)+'</span></div>' +
       '<div class="linha"><span class="rotulo-meta">Completa 10 horas às</span><span class="valor-meta">'+fmtHora(hora10)+'</span></div>' +
       '<div class="obs">'+obs+'</div>';
+
+    return html;
+  }
+
+  function blocoProximo(titulo, d, nota){
+    return '<div class="bloco"><div class="folga-titulo">' + titulo + '</div>'
+         + '<div class="folga-valor">' + diaSemanaCap(d) + ', ' + fmtDataCurta(d)
+         + ' <span style="white-space:nowrap;">às ' + fmtHora(d) + '</span></div>'
+         + '<div class="folga-nota">' + nota + '</div></div>';
+  }
+
+  // 4º e 5º: dependem só do fim da jornada (último minuto trabalhado)
+  //   4º próximo início sem folga  = fim + 11h (interjornada)
+  //   5º início após o repouso     = fim + 24h (repouso) + 11h (interjornada)
+  function blocoProximosInicios(){
+    if(!estado.fim){
+      return '<div class="folga"><div class="folga-nota">Registre o fim da jornada (último minuto trabalhado) para ver o dia e o horário do próximo início e do início após o repouso.</div></div>';
+    }
+    var proximo = new Date(estado.fim.getTime() + 11*3600000);
+    var aposRepouso = new Date(estado.fim.getTime() + 35*3600000);
+    return '<div class="folga">'
+         + blocoProximo('Próximo início (sem folga)', proximo, '11h entre jornadas, contadas do fim da jornada (' + fmtHora(estado.fim) + ')')
+         + blocoProximo('Início após o repouso', aposRepouso, '24h de repouso + 11h entre jornadas, contadas do fim da jornada (' + fmtHora(estado.fim) + ')')
+         + '</div>';
   }
 
   // Abrir modal de horário
-  [btnInicio, btnSaida, btnRetorno].forEach(function(btn){
+  [btnInicio, btnSaida, btnRetorno, btnFim].forEach(function(btn){
     btn.addEventListener('click', function(){
       if(btn.disabled) return;
       passoAtual = btn.getAttribute('data-passo');
@@ -625,7 +712,8 @@
       d = new Date();
       d.setHours(hh, mm, 0, 0);
     } else {
-      referencia = (passoAtual === 'saida') ? estado.inicio : estado.saida;
+      var ETAPA_ANTERIOR = { saida: 'inicio', retorno: 'saida', fim: 'retorno' };
+      referencia = estado[ETAPA_ANTERIOR[passoAtual]];
       d = referencia ? new Date(referencia) : new Date();
       d.setHours(hh, mm, 0, 0);
       // Se o horário digitado for igual ou anterior ao da etapa anterior,
@@ -668,6 +756,12 @@
   atualizarRelogio();
   setInterval(atualizarRelogio, 1000);
   renderizarEstado();
+
+  if('serviceWorker' in navigator){
+    window.addEventListener('load', function(){
+      navigator.serviceWorker.register('sw.js').catch(function(){});
+    });
+  }
 })();
 </script>
 

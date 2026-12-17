@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jornada-cache-v1';
+const CACHE_NAME = 'jornada-cache-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -29,10 +29,21 @@ self.addEventListener('activate', function(event){
   self.clients.claim();
 });
 
+// Busca primeiro na internet (para sempre pegar a versão mais nova do app);
+// se estiver sem sinal, usa a cópia guardada no aparelho.
 self.addEventListener('fetch', function(event){
+  if(event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then(function(cached){
-      return cached || fetch(event.request);
+    fetch(event.request).then(function(resp){
+      if(resp && resp.ok && new URL(event.request.url).origin === self.location.origin){
+        var copia = resp.clone();
+        caches.open(CACHE_NAME).then(function(cache){ cache.put(event.request, copia); });
+      }
+      return resp;
+    }).catch(function(){
+      return caches.match(event.request).then(function(r){
+        return r || caches.match('./index.html');
+      });
     })
   );
 });
