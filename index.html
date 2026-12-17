@@ -292,6 +292,27 @@
     text-align: left;
   }
 
+  input[type="date"]{
+    width: 100%;
+    font-size: 30px;
+    font-weight: 800;
+    text-align:center;
+    padding: 14px 8px;
+    border-radius: var(--radius);
+    border: 3px solid var(--green);
+    background: #fff;
+    color: var(--ink);
+    font-family: inherit;
+    margin-bottom: 12px;
+  }
+  .campo-dia{ margin-bottom: 4px; }
+  .campo-dia .rotulo{ font-size: 18px; font-weight: 700; margin: 0 0 6px; text-align:left; }
+  .atalhos-dia{ display:flex; gap:10px; margin-bottom: 12px; }
+  .atalhos-dia button{
+    flex:1; font-size: 22px; font-weight: 800; padding: 16px 8px;
+    border-radius: var(--radius); border: 3px solid var(--green);
+    background: #EDE8D8; color: var(--ink); font-family: inherit;
+  }
   input[type="time"]{
     width: 100%;
     font-size: 40px;
@@ -357,6 +378,15 @@
 <div class="overlay" id="overlayHora">
   <div class="modal">
     <p id="tituloModalHora">Horário</p>
+    <div class="campo-dia" id="campoDia" style="display:none;">
+      <p class="rotulo">Qual dia?</p>
+      <div class="atalhos-dia">
+        <button type="button" id="btnDiaHoje">Hoje</button>
+        <button type="button" id="btnDiaOntem">Ontem</button>
+      </div>
+      <input type="date" id="inputDia">
+      <p class="rotulo">Que horas?</p>
+    </div>
     <input type="time" id="inputHora">
     <p class="erro-hora" id="erroHora" style="display:none;"></p>
     <div class="botoes">
@@ -443,6 +473,8 @@
   var overlayHora = document.getElementById('overlayHora');
   var tituloModalHora = document.getElementById('tituloModalHora');
   var inputHora = document.getElementById('inputHora');
+  var campoDia = document.getElementById('campoDia');
+  var inputDia = document.getElementById('inputDia');
   var erroHora = document.getElementById('erroHora');
   var btnConfirmarHora = document.getElementById('btnConfirmarHora');
   var btnCancelarHora = document.getElementById('btnCancelarHora');
@@ -669,8 +701,8 @@
     var proximo = new Date(estado.fim.getTime() + 11*3600000);
     var aposRepouso = new Date(estado.fim.getTime() + 35*3600000);
     return '<div class="folga">'
-         + blocoProximo('Próximo início (sem folga)', proximo, '11h entre jornadas, contadas do fim da jornada (' + fmtHora(estado.fim) + ')')
-         + blocoProximo('Início após o repouso', aposRepouso, '24h de repouso + 11h entre jornadas, contadas do fim da jornada (' + fmtHora(estado.fim) + ')')
+         + blocoProximo('Próximo início (sem folga) não antes de:', proximo, '11h entre jornadas, contadas do fim da jornada (' + fmtHora(estado.fim) + ')')
+         + blocoProximo('Início após o repouso não antes de:', aposRepouso, '24h de repouso + 11h entre jornadas, contadas do fim da jornada (' + fmtHora(estado.fim) + ')')
          + '</div>';
   }
 
@@ -682,9 +714,25 @@
       tituloModalHora.textContent = btn.getAttribute('data-titulo');
       var base = estado[passoAtual] || new Date();
       inputHora.value = pad(base.getHours())+':'+pad(base.getMinutes());
+      // Pergunta o dia quando não há etapa anterior para servir de referência
+      // (início, ou fim registrado sem o retorno do intervalo).
+      var semRef = (passoAtual === 'inicio') || (passoAtual === 'fim' && !estado.retorno);
+      campoDia.style.display = semRef ? 'block' : 'none';
+      if(semRef) inputDia.value = valorDia(base);
       erroHora.style.display = 'none';
       overlayHora.classList.add('aberto');
     });
+  });
+
+  function valorDia(d){
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  }
+  document.getElementById('btnDiaHoje').addEventListener('click', function(){
+    inputDia.value = valorDia(new Date());
+  });
+  document.getElementById('btnDiaOntem').addEventListener('click', function(){
+    var o = new Date(); o.setDate(o.getDate()-1);
+    inputDia.value = valorDia(o);
   });
 
   btnCancelarHora.addEventListener('click', function(){
@@ -708,14 +756,27 @@
     var d;
     var referencia = null;
 
+    function dataEscolhida(){
+      var d0 = new Date();
+      if(inputDia.value){
+        var p = inputDia.value.split('-');
+        d0 = new Date(parseInt(p[0],10), parseInt(p[1],10)-1, parseInt(p[2],10));
+      }
+      d0.setHours(hh, mm, 0, 0);
+      return d0;
+    }
+
     if(passoAtual === 'inicio'){
-      d = new Date();
-      d.setHours(hh, mm, 0, 0);
+      d = dataEscolhida();
     } else {
       var ETAPA_ANTERIOR = { saida: 'inicio', retorno: 'saida', fim: 'retorno' };
       referencia = estado[ETAPA_ANTERIOR[passoAtual]];
-      d = referencia ? new Date(referencia) : new Date();
-      d.setHours(hh, mm, 0, 0);
+      if(referencia){
+        d = new Date(referencia);
+        d.setHours(hh, mm, 0, 0);
+      } else {
+        d = dataEscolhida();
+      }
       // Se o horário digitado for igual ou anterior ao da etapa anterior,
       // entende que a jornada passou da meia-noite e avança um dia.
       if(referencia && d.getTime() <= referencia.getTime()){

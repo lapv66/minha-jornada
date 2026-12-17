@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jornada-cache-v2';
+const CACHE_NAME = 'jornada-cache-v3';
 const ASSETS = [
   './',
   './index.html',
